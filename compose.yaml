@@ -1,0 +1,104 @@
+name: cityauthz
+x-app: &app
+  build: .
+  restart: unless-stopped
+services:
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.2}
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: demo-admin-only
+      KC_HOSTNAME: http://localhost:8080
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+      - keycloak-data:/opt/keycloak/data
+    ports: ['127.0.0.1:8080:8080']
+    networks: [identity]
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:19.0-trixie}
+    environment:
+      POSTGRES_DB: openfga
+      POSTGRES_USER: openfga
+      POSTGRES_PASSWORD: local-fga-db-only
+    volumes: [fga-data:/var/lib/postgresql]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U openfga -d openfga"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    networks: [database]
+  fga-migrate:
+    image: ${OPENFGA_IMAGE:-openfga/openfga:v1.23.0}
+    command: [migrate]
+    environment: &fga-db
+      OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_URI: postgres://openfga:local-fga-db-only@postgres:5432/openfga?sslmode=disable
+    depends_on:
+      postgres: {condition: service_healthy}
+    networks: [database]
+  openfga:
+    image: ${OPENFGA_IMAGE:-openfga/openfga:v1.23.0}
+    command: [run, --playground-enabled=false]
+    environment: *fga-db
+    depends_on:
+      fga-migrate: {condition: service_completed_successfully}
+    networks: [database, identity]
+  authz:
+    <<: *app
+    command: [uvicorn, app.authz:app, --host, 0.0.0.0, --port, '8000']
+    environment:
+      SAILPOINT_CONNECTOR_TOKEN: ${SAILPOINT_CONNECTOR_TOKEN:-}
+    depends_on: [keycloak, openfga]
+    networks: [identity, decision]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health',timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 100
+  cases:
+    <<: *app
+    command: [uvicorn, app.cases:app, --host, 0.0.0.0, --port, '8000']
+    networks: [protected]
+  kong:
+    image: ${KONG_IMAGE:-kong:3.9.5}
+    environment:
+      KONG_DATABASE: 'off'
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PLUGINS: bundled,openfga-authz
+      KONG_ADMIN_LISTEN: 'off'
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+    volumes:
+      - ./kong/kong.yml:/kong/kong.yml:ro
+      - ./kong/plugin:/usr/local/share/lua/5.1/kong/plugins/openfga-authz:ro
+    ports: ['127.0.0.1:8000:8000']
+    depends_on:
+      authz: {condition: service_healthy}
+      cases: {condition: service_started}
+    networks: [decision, protected, gateway]
+  portal:
+    <<: *app
+    command: [uvicorn, app.portal:app, --host, 0.0.0.0, --port, '8000', --no-access-log]
+    ports: ['127.0.0.1:8090:8000']
+    depends_on:
+      authz: {condition: service_healthy}
+      kong: {condition: service_started}
+    networks: [identity, decision, gateway]
+  connector:
+    <<: *app
+    command: [uvicorn, app.connector:app, --host, 0.0.0.0, --port, '8000']
+    ports: ['127.0.0.1:8091:8000']
+    depends_on:
+      authz: {condition: service_healthy}
+    networks: [decision]
+volumes:
+  fga-data: {}
+  keycloak-data: {}
+networks:
+  database: {}
+  identity: {}
+  decision: {}
+  protected: {}
+  gateway: {}

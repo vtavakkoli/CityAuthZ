@@ -1,0 +1,12 @@
+_format_version: '3.0'
+services:
+  - name: case-api
+    url: http://cases:8000
+    routes:
+      - name: cases
+        paths: [/api/cases]
+        strip_path: false
+        plugins:
+          - name: openfga-authz
+            config:
+              decision_url: http://authz:8000/decision
