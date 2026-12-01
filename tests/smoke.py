@@ -1,27 +1,44 @@
-"""Real HTTP integration tests, including browser-style OIDC login (no password grant)."""
+"""Real browser OIDC login and HTTP integration tests (no password grant)."""
 import os,time
-from html.parser import HTMLParser
-from urllib.parse import urljoin
 import requests
+from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 P="http://localhost:8090"
 G="http://localhost:8000"
 C="http://localhost:8091"
-class LoginForm(HTMLParser):
-    action=None
-    def handle_starttag(self,tag,attrs):
-        a=dict(attrs)
-        if tag=="form" and a.get("id")=="kc-form-login": self.action=a.get("action")
-def login(user):
-    s=requests.Session()
-    r=s.get(P+"/login",timeout=30)
-    r.raise_for_status()
-    form=LoginForm();form.feed(r.text)
-    assert form.action,"Keycloak login form missing"
-    r=s.post(urljoin(r.url,form.action),data={"username":user,"password":"Demo123!","credentialId":""},timeout=30)
-    r.raise_for_status()
-    info=s.get(P+"/me",timeout=15);info.raise_for_status()
-    assert info.json()["username"]==user,info.text
-    return s
+def login(browser,user):
+    # Chromium treats HTTP localhost as a secure context, unlike requests'
+    # HTTP cookie jar. Never downgrade or manually replay Keycloak cookies.
+    context=browser.new_context()
+    try:
+        page=context.new_page()
+        page.goto(P+"/login",wait_until="domcontentloaded",timeout=30000)
+        page.locator("#username").fill(user)
+        page.locator("#password").fill("Demo123!")
+        try:
+            page.locator("#kc-login").click(timeout=15000)
+            page.wait_for_url(P+"/",wait_until="domcontentloaded",timeout=30000)
+        except BrowserTimeout as e:
+            from urllib.parse import urlsplit
+            loc=urlsplit(page.url)
+            raise AssertionError(
+                f"Browser login failed for {user}: {loc.scheme}://{loc.netloc}{loc.path}; "
+                f"page title={page.title()!r}; "
+                f"cookie names={[c['name'] for c in context.cookies()]}"
+            ) from e
+        info=page.evaluate("async () => { const r = await fetch('/me'); return {status:r.status, body:await r.json()}; }")
+        assert info["status"]==200 and info["body"]["username"]==user, (user,info["status"])
+        # Carry only the BFF session cookie into the portal API test session.
+        # Keycloak cookies and access tokens never leave the browser/BFF.
+        cookies=[c for c in context.cookies(P) if c["name"]=="city_session"]
+        assert len(cookies)==1,"Portal session cookie missing"
+        s=requests.Session()
+        s.cookies.set("city_session",cookies[0]["value"],domain="localhost.local",path="/")
+        r=s.get(P+"/me",timeout=15)
+        assert r.status_code==200 and r.json()["username"]==user,(user,r.status_code)
+        print("PASS 200 real Keycloak Chromium login:",user,flush=True)
+        return s
+    finally:
+        context.close()
 def expect(r,code,label):
     assert r.status_code==code,(label,r.status_code,r.text)
     print("PASS",code,label,flush=True)
@@ -36,7 +53,12 @@ for _ in range(120):
     except requests.RequestException: pass
     time.sleep(2)
 else: raise RuntimeError("Stack unavailable")
-a,t,m,g=(login(n) for n in ("anna","thomas","maria","guest"))
+with sync_playwright() as playwright:
+    browser=playwright.chromium.launch(headless=True)
+    try:
+        a,t,m,g=(login(browser,n) for n in ("anna","thomas","maria","guest"))
+    finally:
+        browser.close()
 fingerprint=a.get(P+"/me").json()["token_fingerprint"]
 expect(share(t,False),200,"Reset direct share")
 expect(provision(False),200,"Reset project membership")

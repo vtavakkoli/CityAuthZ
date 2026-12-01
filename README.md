@@ -76,9 +76,12 @@ A real licensed SailPoint environment and secure connectivity are required for a
 Set SAILPOINT_CONNECTOR_TOKEN in your shell and in the Compose environment (e.g. .env, ignored by Git) to the same random value. Start the stack and run:
 
 ```sh
-python -m pip install requests
+python -m pip install -r tests/requirements.txt
+python -m playwright install chromium
 python tests/smoke.py
 ```
+
+The smoke test signs in through real Chromium browser contexts using Playwright, so Keycloak's Secure cookies on localhost are handled correctly. No password grant or cookie security downgrade is used. Linux CI installs Chromium system dependencies automatically.
 
 CI starts real containers and tests OIDC, role checks, resource isolation, owner delegation, revocation, project inheritance, connector authentication, CSRF rejection and unchanged token fingerprints. For a live failure demonstration, stop OpenFGA while signed in and request a case: expected 503. Restore with docker compose start openfga. A fresh lab can be created with docker compose down -v (deletes local volumes).
 
