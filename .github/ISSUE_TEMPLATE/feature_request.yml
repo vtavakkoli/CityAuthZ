@@ -1,0 +1,21 @@
+name: Feature request
+description: Propose an improvement to CityAuthZ
+title: "[Feature]: "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Use case and motivation
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed improvement
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Authorization and security impact
+      description: Explain any new roles, relationships, permissions or trust boundaries.
