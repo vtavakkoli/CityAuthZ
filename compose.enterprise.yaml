@@ -1,0 +1,7 @@
+services:
+  kong:
+    image: kong/kong-gateway:3.16.0.4-20261130-debian
+    environment:
+      KONG_LICENSE_DATA: ${KONG_LICENSE_DATA:?Provide a valid Kong Enterprise license}
+      KONG_ADMIN_GUI_LISTEN: 'off'
+      KONG_PORTAL: 'off'
