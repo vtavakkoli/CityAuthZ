@@ -4,7 +4,7 @@ x-app: &app
   restart: unless-stopped
 services:
   keycloak:
-    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.2}
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.4-1}
     command: [start-dev, --import-realm]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
@@ -29,7 +29,7 @@ services:
       retries: 40
     networks: [database]
   fga-migrate:
-    image: ${OPENFGA_IMAGE:-openfga/openfga:v1.23.0}
+    image: ${OPENFGA_IMAGE:-openfga/openfga:v1.23.1}
     command: [migrate]
     environment: &fga-db
       OPENFGA_DATASTORE_ENGINE: postgres
@@ -38,7 +38,7 @@ services:
       postgres: {condition: service_healthy}
     networks: [database]
   openfga:
-    image: ${OPENFGA_IMAGE:-openfga/openfga:v1.23.0}
+    image: ${OPENFGA_IMAGE:-openfga/openfga:v1.23.1}
     command: [run, --playground-enabled=false]
     environment: *fga-db
     depends_on:

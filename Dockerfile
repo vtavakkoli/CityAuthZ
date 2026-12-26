@@ -1,4 +1,4 @@
-FROM python:3.14.10-slim-trixie
+FROM python:3.15.3-slim-trixie
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
